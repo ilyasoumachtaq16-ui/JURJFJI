@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Tap & Dodge</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .wrap {
+      position: relative;
+      width: min(100vw, 400px);
+      height: min(100dvh, 680px);
+      background: #1e293b;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+    .hud {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 16px;
+      pointer-events: none;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 20px;
+      text-align: center;
+    }
+    .hidden { display: none; }
+    h1 { margin: 0; font-size: 28px; }
+    p { margin: 0; color: #cbd5e1; font-size: 15px; }
+    button {
+      width: 220px;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-play { background: #38bdf8; color: #0f172a; }
+    .btn-revive { background: #22c55e; color: #052e16; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="c" width="360" height="600"></canvas>
+
+    <div class="hud">
+      <div>Score: <span id="score">0</span></div>
+      <div>Best: <span id="best">0</span></div>
+      <div>Coins: <span id="coins">0</span></div>
+    </div>
+
+    <div id="startScreen" class="overlay">
+      <h1>Tap & Dodge</h1>
+      <p>Glissi sba3ek bach t-tfaada l-kora l-ḥamra o jma3 l-coins!</p>
+      <button class="btn-play" id="startBtn">L3AB DABA</button>
+    </div>
+
+    <div id="overScreen" class="overlay hidden">
+      <h1>Game Over</h1>
+      <p>Score: <strong id="finalScore">0</strong> | Best: <strong id="finalBest">0</strong></p>
+      <button class="btn-revive" id="reviveBtn">Revive (Ad)</button>
+      <button class="btn-play" id="restartBtn">3awed L-Match</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const coinsEl = document.getElementById('coins');
+    const finalScoreEl = document.getElementById('finalScore');
+    const finalBestEl = document.getElementById('finalBest');
+    const startScreen = document.getElementById('startScreen');
+    const overScreen = document.getElementById('overScreen');
+    const reviveBtn = document.getElementById('reviveBtn');
+
+    let best = Number(localStorage.getItem('td_best') || 0);
+    let coins = Number(localStorage.getItem('td_coins') || 0);
+    bestEl.textContent = best;
+    coinsEl.textContent = coins;
+
+    let running = false;
+    let frame = 0;
+    let score = 0;
+    let revived = false;
+    let hazards = [];
+    let pickups = [];
+    const player = { x: 162, y: 525, w: 36, h: 36 };
+
+    function movePlayer(clientX) {
+      const r = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / r.width;
+      const x = (clientX - r.left) * scaleX - player.w / 2;
+      player.x = Math.max(0, Math.min(canvas.width - player.w, x));
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (running) movePlayer(e.clientX);
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (running) movePlayer(e.clientX);
+    });
+
+    function startGame() {
+      score = 0;
+      frame = 0;
+      revived = false;
+      hazards = [];
+      pickups = [];
+      player.x = 162;
+      running = true;
+      scoreEl.textContent = '0';
+      startScreen.classList.add('hidden');
+      overScreen.classList.add('hidden');
+      reviveBtn.classList.remove('hidden');
+    }
+
+    function reviveGame() {
+      // Hna men ba3d katrbet AdMob Rewarded Ad
+      revived = true;
+      hazards = [];
+      running = true;
+      overScreen.classList.add('hidden');
+      reviveBtn.classList.add('hidden');
+    }
+
+    function endGame() {
+      running = false;
+      if (score > best) {
+        best = score;
+        localStorage.setItem('td_best', String(best));
+      }
+      bestEl.textContent = best;
+      finalScoreEl.textContent = score;
+      finalBestEl.textContent = best;
+      overScreen.classList.remove('hidden');
+      if (revived) reviveBtn.classList.add('hidden');
+    }
+
+    function hit(a, b) {
+      return a.x < b.x + b.s && a.x + a.w > b.x && a.y < b.y + b.s && a.y + a.h > b.y;
+    }
+
+    function drawRoundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      for (let x = 0; x < canvas.width; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+
+      if (running) {
+        frame++;
+        const speed = 3.2 + Math.min(5.5, score * 0.08);
+        const spawnEvery = Math.max(18, 34 - Math.floor(score / 8));
+
+        if (frame % spawnEvery === 0) {
+          hazards.push({ x: Math.random() * (canvas.width - 30), y: -32, s: 30, v: speed });
+        }
+        if (frame % 95 === 0) {
+          pickups.push({ x: Math.random() * (canvas.width - 22), y: -24, s: 22, v: speed * 0.85 });
+        }
+
+        ctx.fillStyle = '#38bdf8';
+        drawRoundRect(player.x, player.y, player.w, player.h, 8);
+        ctx.fill();
+
+        ctx.fillStyle = '#facc15';
+        for (let i = pickups.length - 1; i >= 0; i--) {
+          const p = pickups[i];
+          p.y += p.v;
+          ctx.beginPath();
+          ctx.arc(p.x + p.s / 2, p.y + p.s / 2, p.s / 2, 0, Math.PI * 2);
+          ctx.fill();
+          if (hit(player, p)) {
+            coins++;
+            localStorage.setItem('td_coins', String(coins));
+            coinsEl.textContent = coins;
+            pickups.splice(i, 1);
+          } else if (p.y > canvas.height) {
+            pickups.splice(i, 1);
+          }
+        }
+
+        ctx.fillStyle = '#f97316';
+        for (let i = hazards.length - 1; i >= 0; i--) {
+          const h = hazards[i];
+          h.y += h.v;
+          drawRoundRect(h.x, h.y, h.s, h.s, 6);
+          ctx.fill();
+          if (hit(player, h)) {
+            endGame();
+            break;
+          }
+          if (h.y > canvas.height) {
+            hazards.splice(i, 1);
+            score++;
+            scoreEl.textContent = score;
+          }
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('startBtn').addEventListener('click', startGame);
+    document.getElementById('restartBtn').addEventListener('click', startGame);
+    reviveBtn.addEventListener('click', reviveGame);
+    loop();
+  </script>
+</body>
+</html>
